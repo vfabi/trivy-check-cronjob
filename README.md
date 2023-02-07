@@ -16,10 +16,16 @@ And export those to prometheus/pushgateway on a semi-daily basis so they can sho
 
 This shows the total of HIGH+CRITICAL security issues. There **should** be an alert on these metrics!
 
-## Requirements
+## Usage
+
+Requirements:
 
 * configured cluster
 * permissions to (a/ll) namespace/s
+
+```bash
+~> ./check_images.sh $K8S_CONTEXT
+```
 
 ## Ignore Issues
 
