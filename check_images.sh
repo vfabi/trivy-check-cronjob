@@ -3,7 +3,7 @@
 set -e
 
 #PUSHGATEWAY=""
-MONITOR="$1"
+CLUSTER="$1"
 NS_LIST="$2"
 NS_EXCLUDES="istio-|rancher-|cattle-|rook-ceph|gitlab-managed|kube-system"
 SEVERITY="HIGH,CRITICAL"
@@ -20,15 +20,15 @@ push_metrics() {
 
     echo -e "\n\n# removing all metrics"
 
-    curl --silent --write-out "%{http_code}" -X DELETE "${PUSHGATEWAY}/metrics/job/trivy_scan/instance/$MONITOR"
+    curl --silent --write-out "%{http_code}" -X DELETE "${PUSHGATEWAY}/metrics/job/trivy_scan/instance/$CLUSTER"
 
     sleep 2s
 
     echo -e "\n\n# pushing metrics to ${PUSHGATEWAY}"
-    echo -e "\n cat $1 | curl --silent --write-out %{http_code} --data-binary @- ${PUSHGATEWAY}/metrics/job/trivy_scan/instance/$MONITOR"
+    echo -e "\n cat $1 | curl --silent --write-out %{http_code} --data-binary @- ${PUSHGATEWAY}/metrics/job/trivy_scan/instance/$CLUSTER"
 
     set +e
-    response=$( cat "$1" | curl --silent --write-out "%{http_code}" --data-binary @- "${PUSHGATEWAY}/metrics/job/trivy_scan/instance/$MONITOR")
+    response=$( cat "$1" | curl --silent --write-out "%{http_code}" --data-binary @- "${PUSHGATEWAY}/metrics/job/trivy_scan/instance/$CLUSTER")
 
     set -e
     if [[ "$response" -ne 200 ]]; then
@@ -50,7 +50,7 @@ install_trivy() {
   #   grep '"tag_name":' | \
   #   sed -E 's/.*"v([^"]+)".*/\1/'
   # )
-  VERSION="0.19.2"
+  VERSION="0.36.1"
 
   wget -O /tmp/trivy_${VERSION}_Linux-64bit.tar.gz https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz
   tar zxvf /tmp/trivy_${VERSION}_Linux-64bit.tar.gz -C /tmp/
@@ -62,14 +62,13 @@ check_images() {
 
     echo "# namespace: $namespace"
 
-    IMAGE_LIST="$(kubectl get pods -n ${namespace} -o json|jq -r '.items[] | "\(.spec.containers[].image);\(.metadata.labels.team)"' | sort -u)"
+    IMAGE_LIST="$(kubectl get pods -n ${namespace} -o json|jq -r '.items[] | "\(.spec.containers[].image)"' | sort -u)"
 
-    mkdir -p "./public/${MONITOR}"
+    mkdir -p "./public/${CLUSTER}"
 
     for image in $IMAGE_LIST; do
 
       IMAGE="${image//;*/}"
-      TEAM="${image//*;/}"
 
       case "$IMAGE" in
         "$CI_REGISTRY"*)
@@ -85,23 +84,22 @@ check_images() {
       esac
 
       # print to file
-      trivy client \
+      trivy image \
         --ignore-unfixed \
         --exit-code 0 \
         --severity $SEVERITY \
-        --ignorefile .trivyinore_${TEAM}_${namespace} \
+        --ignorefile .trivyinore_${namespace} \
         --format template --template "@./contrib/html.tpl" \
         $IMAGE \
-      >> "./public/${MONITOR}/${TEAM}_${namespace}.html";
+      >> "./public/${CLUSTER}_${namespace}.html";
 
         COUNT="$(
-          trivy client \
+          trivy image \
             --ignore-unfixed \
-
             --exit-code 0 \
             --format table \
             --severity $SEVERITY \
-            --ignorefile .trivyinore_${TEAM}_${namespace} \
+            --ignorefile .trivyinore_${namespace} \
             $IMAGE \
           |grep "^Total"\
           |sed -E 's/Total: ([0-9]+) (.*)/ \1 /g'
@@ -111,7 +109,7 @@ check_images() {
         for n in $COUNT; do
           FINAL_COUNT=$(( $FINAL_COUNT+$n ))
         done
-      echo "trivy_container_issues{monitor=\"${MONITOR}\", namespace=\"${namespace}\", image=\"$IMAGE\", team=\"${TEAM}\"} $FINAL_COUNT" >> "./public/${MONITOR}/metrics.txt"
+      echo "trivy_container_issues{CLUSTER=\"${CLUSTER}\", namespace=\"${namespace}\", image=\"$IMAGE\"} $FINAL_COUNT" >> "./public/${CLUSTER}/metrics.txt"
       echo "#   - $IMAGE -> $FINAL_COUNT"
     done
   done
@@ -119,4 +117,4 @@ check_images() {
 
 which trivy || install_trivy
 check_images
-push_metrics "./public/${MONITOR}/metrics.txt"
+push_metrics "./public/${CLUSTER}/metrics.txt"

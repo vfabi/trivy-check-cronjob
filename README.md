@@ -2,7 +2,7 @@
 
 1. Runs an security-scan on all currently configured docker-images within a cluster.
 1. Output will be parsed:
-  - into files named "$team_$namespace.txt" containing the trivy-tables.
+  - into files named "$namespace.txt" containing the trivy-tables.
   - into html-files which can be deployed by gitlab-pages or similar
 1. Metrics will be pushed daily to the pushgateway and can be configured to show up as e.g. CVEs in K8s-Namespace Dashboard.
 
